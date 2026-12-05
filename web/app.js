@@ -176,7 +176,13 @@ async function show(snapshot, origin) {
   $('notes-result').textContent = '';
   $('notes-marked').replaceChildren();
   setStatus('busy', 'Checking ' + origin + '…');
+  $('receipts-result').textContent = '';
   const verdict = await api('/api/verify', { snapshot });
+  // The status banner can be off-screen next to the tamper buttons, so repeat the verdict here.
+  $('receipts-result').className = 'result ' + (verdict.ok && browserOk ? 'ok' : 'bad');
+  $('receipts-result').textContent = verdict.ok && browserOk
+    ? 'Verified: every hash and fact checks out.'
+    : 'Rejected: this memo does not match its receipts.';
   const when = snapshot.receipts.map((r) => r.fetchedAt).sort()[0];
   const where = snapshot.mode === 'replay' ? 'Offline snapshot recorded ' + when : 'Live data fetched ' + when;
   if (verdict.ok && browserOk) {

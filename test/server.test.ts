@@ -22,6 +22,12 @@ it('serves the viewer page and its assets', async () => {
   expect((await fetch(base + '../package.json')).status).toBe(404);
 });
 
+it('keeps the empty report hidden until a memo loads', async () => {
+  // .grid sets display, which overrides the hidden attribute unless the stylesheet restores it.
+  expect(await (await fetch(base)).text()).toMatch(/<div class="grid" id="report" hidden>/);
+  expect(await (await fetch(base + 'style.css')).text()).toMatch(/\[hidden\]\s*\{\s*display:\s*none\s*!important/);
+});
+
 it('investigates offline, verifies, and rejects a planted number and a changed byte', async () => {
   const { status, data: snapshot } = await post('/api/investigate', { mint, mode: 'replay' });
   expect(status).toBe(200);
