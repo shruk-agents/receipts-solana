@@ -3,6 +3,7 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { diffMemos, type Change } from './diff.js';
 import { investigate } from './investigate.js';
+import { ReceiptStore } from './receipts.js';
 import { makeSnapshot, verifySnapshot, type Snapshot } from './verify.js';
 
 export interface WatchOptions {
@@ -22,6 +23,7 @@ export interface WatchEvent {
   at: string;
   status: WatchStatus;
   changes: Change[];
+  unchecked: { kind: Change['kind']; label: string }[];
   snapshot?: string;
   snapshotSha256?: string;
   previous?: { snapshot: string; snapshotSha256: string; fetchedAt: string };
@@ -38,6 +40,8 @@ export interface LogEntry {
   status: WatchStatus;
   changes: number;
   minChangePercent: number;
+  /** Older log entries omit this field and use the full memo diff. */
+  comparison?: 'shared-responses';
   snapshot?: string;
   snapshotSha256?: string;
   previousSnapshotSha256?: string;
@@ -62,8 +66,10 @@ export async function readLog(stateDir: string): Promise<LogEntry[]> {
 
 function entryHash(entry: Omit<LogEntry, 'hash'>): string {
   const { seq, at, mint, status, changes, minChangePercent, snapshot, snapshotSha256, previousSnapshotSha256, prevHash } = entry;
-  return sha256(JSON.stringify([seq, at, mint, status, changes, minChangePercent, snapshot ?? null,
-    snapshotSha256 ?? null, previousSnapshotSha256 ?? null, prevHash]));
+  const fields = [seq, at, mint, status, changes, minChangePercent, snapshot ?? null,
+    snapshotSha256 ?? null, previousSnapshotSha256 ?? null, prevHash];
+  if (entry.comparison !== undefined) fields.push(entry.comparison);
+  return sha256(JSON.stringify(fields));
 }
 
 async function loadSnapshot(stateDir: string, path: string, expectedSha: string): Promise<Snapshot> {
@@ -72,6 +78,25 @@ async function loadSnapshot(stateDir: string, path: string, expectedSha: string)
   const snapshot = JSON.parse(text) as Snapshot;
   await verifySnapshot(snapshot);
   return snapshot;
+}
+
+/** Rebuild both memos from the requests that succeeded in both rounds. */
+async function compareSnapshots(before: Snapshot, after: Snapshot, minChangePercent: number) {
+  const restrict = async (snapshot: Snapshot, other: Snapshot) => {
+    const entries = Object.entries(snapshot.responses);
+    const shared = entries.filter(([key]) => Object.hasOwn(other.responses, key));
+    if (shared.length === entries.length) return snapshot;
+    const responses = ReceiptStore.fromSnapshot(Object.fromEntries(shared));
+    return (await investigate(snapshot.mint, { replay: true, responses })).memo;
+  };
+
+  const comparableBefore = await restrict(before, after);
+  const comparableAfter = await restrict(after, before);
+  const unchecked = diffMemos(before, comparableBefore)
+    .filter(({ kind }) => kind !== 'gap')
+    .map(({ kind, label }) => ({ kind, label }));
+  const changes = diffMemos(comparableBefore, comparableAfter, { minChangePercent });
+  return { changes, unchecked };
 }
 
 /** Checks one round of mints, saves a verified snapshot for each, and logs what changed. */
@@ -99,22 +124,23 @@ export async function watchRound(mints: readonly string[], options: WatchOptions
     const result = await source(mint).catch((error: unknown) => error instanceof Error ? error : new Error('Unknown error'));
     if (result instanceof Error || !result.memo.facts.length) {
       event = {
-        mint, at, status: 'failed', changes: [], previousRejected,
+        mint, at, status: 'failed', changes: [], unchecked: [], previousRejected,
         failures: result instanceof Error ? [{ label: 'Investigation', detail: result.message }] : result.failures,
       };
     } else {
       const snapshot = makeSnapshot(mint, replay ? 'replay' : 'live', result);
       await verifySnapshot(snapshot);
+      const { changes, unchecked } = previous ? await compareSnapshots(previous, snapshot, minChangePercent) :
+        { changes: [], unchecked: [] };
       const text = JSON.stringify(snapshot, null, 2) + '\n';
       const directory = join(stateDir, mint);
       await mkdir(directory, { recursive: true });
       const file = join(directory, at.replace(/[:.]/g, '-') + '.json');
       await writeFile(file, text, { flag: 'wx', mode: 0o600 });
-      const changes = previous ? diffMemos(previous, snapshot, { minChangePercent }) : [];
       event = {
         mint, at,
         status: previous ? (changes.length ? 'changed' : 'unchanged') : 'baseline',
-        changes,
+        changes, unchecked,
         snapshot: relative(stateDir, file),
         snapshotSha256: sha256(text),
         previous: previous && last ? {
@@ -129,6 +155,7 @@ export async function watchRound(mints: readonly string[], options: WatchOptions
     const prior = log.at(-1);
     const body: Omit<LogEntry, 'hash'> = {
       seq: (prior?.seq ?? 0) + 1, at, mint, status: event.status, changes: event.changes.length, minChangePercent,
+      comparison: event.previous ? 'shared-responses' : undefined,
       snapshot: event.snapshot, snapshotSha256: event.snapshotSha256,
       previousSnapshotSha256: event.previous?.snapshotSha256, prevHash: prior?.hash ?? genesis,
     };
@@ -167,7 +194,10 @@ export async function auditLog(stateDir: string): Promise<{ entries: number; sna
     if (snapshot.mint !== entry.mint) throw new Error('Entry ' + entry.seq + ' names a different mint');
     const before = latest.get(entry.mint);
     if (before && entry.previousSnapshotSha256 === before.sha) {
-      const count = diffMemos(before.snapshot, snapshot, { minChangePercent: entry.minChangePercent }).length;
+      const changes = entry.comparison === 'shared-responses'
+        ? (await compareSnapshots(before.snapshot, snapshot, entry.minChangePercent)).changes
+        : diffMemos(before.snapshot, snapshot, { minChangePercent: entry.minChangePercent });
+      const count = changes.length;
       if (count !== entry.changes) throw new Error('Entry ' + entry.seq + ' change count does not match its snapshots');
     }
     changes += entry.changes;

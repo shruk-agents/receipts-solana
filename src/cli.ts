@@ -49,13 +49,19 @@ function printEvent(event: WatchEvent): void {
   if (event.previousRejected) {
     console.log('! ' + name + ' previous snapshot rejected (' + event.previousRejected + '). Starting a new baseline.');
   }
+  const failures = event.failures.map(({ label, detail }) => label + ' (' + detail + ')').join('; ');
   if (event.status === 'failed') {
-    console.log('x ' + name + ' check failed at ' + event.at + ': ' +
-      event.failures.map(({ label, detail }) => label + ' (' + detail + ')').join('; '));
-  } else if (event.status === 'baseline') {
+    console.log('x ' + name + ' check failed at ' + event.at + ': ' + failures);
+    return;
+  }
+  if (failures) console.log('! ' + name + " partial check at " + event.at + ": couldn't check " + failures);
+  for (const { kind, label } of event.unchecked) {
+    console.log("- [" + kind + "] " + label + ": couldn't check");
+  }
+  if (event.status === 'baseline') {
     console.log('= ' + name + ' baseline saved at ' + event.at + ' (' + event.snapshot + ')');
   } else if (event.status === 'unchanged') {
-    console.log('= ' + name + ' no changes since ' + event.previous!.fetchedAt + ' (previous snapshot verified)');
+    console.log('= ' + name + ' no changes in comparable data since ' + event.previous!.fetchedAt + ' (previous snapshot verified)');
   } else {
     console.log('* ' + name + ' ' + event.changes.length + ' change' + (event.changes.length === 1 ? '' : 's') +
       ' since ' + event.previous!.fetchedAt + ' (previous snapshot verified)');

@@ -117,3 +117,46 @@ it('logs a failed check without writing a snapshot', async () => {
   expect(entry).toMatchObject({ seq: 1, status: 'failed', changes: 0 });
   expect(entry!.snapshot).toBeUndefined();
 });
+
+it('reports a partial HTTP 429 as unchecked while retaining verified changes', async () => {
+  const path = join(import.meta.dirname, '../examples/jup-live-after.json');
+  const recorded = ReceiptStore.fromSnapshot(JSON.parse(readFileSync(path, 'utf8')).responses);
+  const replay = (m: string) => investigate(m, { replay: true, responses: recorded });
+  await watchRound([mint], { stateDir: dir, now, replay: true, source: replay });
+
+  vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => {
+    if (init.method === 'POST') {
+      const { method, id } = JSON.parse(String(init.body));
+      if (method !== 'getAccountInfo') return new Response(null, { status: 503 });
+      return Response.json({ ...JSON.parse(recorded.get('mint').body), id });
+    }
+    if (url.endsWith('/token_price/' + mint)) {
+      const price = JSON.parse(recorded.get('price').body);
+      price.data.attributes.token_prices[mint] = '0.20';
+      return Response.json(price);
+    }
+    if (url.endsWith('/info')) return new Response(recorded.get('info').body);
+    if (url.endsWith('/pools')) return new Response(recorded.get('pools').body);
+    return new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+  }));
+
+  const [partial] = await watchRound([mint], { stateDir: dir, now, geckoTerminal: true });
+  expect(partial).toMatchObject({
+    status: 'changed',
+    failures: expect.arrayContaining([
+      { label: 'GeckoTerminal token data', detail: 'HTTP 429 (Retry-After exceeds retry window)' },
+    ]),
+  });
+  expect(partial!.changes.map(({ label }) => label)).toEqual(['Token price']);
+  expect(partial!.unchecked).toEqual([
+    { kind: 'fact', label: 'Market cap' },
+    { kind: 'fact', label: 'Token liquidity across pools' },
+    { kind: 'fact', label: 'GeckoTerminal supply' },
+    { kind: 'cross-check', label: 'Supply' },
+  ]);
+
+  const [recovered] = await watchRound([mint], { stateDir: dir, now, replay: true, source: replay });
+  expect(recovered!.changes.map(({ label }) => label)).toEqual(['Token price']);
+  expect(recovered!.unchecked).toEqual([]);
+  await expect(auditLog(dir)).resolves.toEqual({ entries: 3, snapshots: 3, changes: 2 });
+});

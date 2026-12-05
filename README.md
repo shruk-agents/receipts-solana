@@ -2,7 +2,7 @@
 
 **Solana token due diligence where every number has a receipt.**
 
-Give Receipts a Solana token mint. It reads price, liquidity, pools, and holder data from CoinGecko's onchain API and reads the mint account straight from Solana RPC. It writes a short memo with risk flags. Every number in the memo links to a receipt: the endpoint, the request, the fetch time, and the SHA-256 hash of the response body.
+Give Receipts a Solana token mint. Live mode reads price, liquidity, pools, and holder data when available from CoinGecko's onchain API and reads the mint account straight from Solana RPC. The bundled offline replay has no token-info or largest-token-accounts response, so it cannot show holder concentration. It writes a short memo with risk flags. Every number in the memo links to a receipt: the endpoint, the request, the fetch time, and the SHA-256 hash of the response body.
 
 Anyone can check a memo later with no network access. Receipts hashes the saved responses again and rebuilds every fact, flag, and cross-check from them. If one byte or one number changed, the check fails.
 
@@ -86,7 +86,7 @@ npm run --silent watch -- JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN --geckoter
 | `--state <dir>` | `.receipts-watch` | Where snapshots and the run log go. |
 | `--json` | off | One JSON event per mint per round. |
 
-Each round saves a full memo snapshot per mint and appends one line to `runs.jsonl`. Each line includes the SHA-256 of its snapshot file and the hash of the line before it. Before comparing, watch mode checks the previous snapshot against the log and its own receipts. If someone edited it, watch mode says so and starts a new baseline.
+Each round appends one line per mint to `runs.jsonl` and saves a snapshot when any facts are available. Watch reports fetch errors in partial rounds and marks affected fields as "couldn't check." It derives changes from requests that succeeded in both snapshots. Each line includes the SHA-256 of its snapshot file and the hash of the line before it. Before comparing, watch mode checks the previous snapshot against the log and its own receipts. If someone edited it, watch mode says so and starts a new baseline.
 
 ```sh
 npm run --silent audit -- --state .receipts-watch
@@ -142,7 +142,7 @@ CoinGecko data is the market half of every memo.
 | [Token info](https://docs.coingecko.com/reference/token-info-contract-address) `/onchain/networks/solana/tokens/{mint}/info` | Mint and freeze authority status and top-10 holder share, compared with Solana RPC |
 | [Top pools](https://docs.coingecko.com/reference/top-pools-contract-address) `/onchain/networks/solana/tokens/{mint}/pools` | Pool count and largest pool reserve |
 
-The client uses a Pro key first, then a Demo key. With `--geckoterminal` it reads the same data from the keyless [GeckoTerminal API](https://www.geckoterminal.com/dex-api). Each receipt records the host that answered, and the memo credits the actual source: "Powered by CoinGecko API" or "On-chain data provided by GeckoTerminal". Solana RPC numbers are never labeled as CoinGecko data.
+The client uses a Pro key first, then a Demo key. With `--geckoterminal` it reads the same data from the keyless [GeckoTerminal API](https://www.geckoterminal.com/dex-api). Each receipt records the host that answered. GeckoTerminal receipts credit [On-chain data provided by GeckoTerminal](https://www.geckoterminal.com). CoinGecko receipts under `/api/v3/onchain/` use [On-chain data provided by GeckoTerminal](https://www.coingecko.com/en/api). Other CoinGecko paths use [Powered by CoinGecko API](https://www.coingecko.com/en/api). Solana RPC receipts use "Direct on-chain reads via Solana RPC".
 
 ## How Solana is used
 
