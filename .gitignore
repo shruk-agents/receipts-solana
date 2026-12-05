@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+*.keypair.json
+id.json
+.receipts-watch/

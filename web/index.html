@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Receipts viewer</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">R</span>
+      <div>
+        <h1>Receipts</h1>
+        <p class="tagline">Solana token due diligence where every number has a receipt.</p>
+      </div>
+    </div>
+    <form id="run" class="run" autocomplete="off">
+      <label class="field mint">
+        <span>Token mint</span>
+        <input id="mint" name="mint" spellcheck="false" value="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN">
+      </label>
+      <div class="segmented" role="radiogroup" aria-label="Data source">
+        <label><input type="radio" name="mode" value="replay" checked><span>Offline snapshot</span></label>
+        <label><input type="radio" name="mode" value="live"><span>Live</span></label>
+      </div>
+      <button type="submit" id="go" class="primary">Investigate</button>
+      <label class="file">
+        <input type="file" id="file" accept="application/json,.json">
+        <span>Open memo JSON</span>
+      </label>
+    </form>
+  </header>
+
+  <main>
+    <section id="status" class="status idle" aria-live="polite">
+      <strong>Ready.</strong> Investigate a mint, or open a saved memo to check it.
+    </section>
+
+    <div class="grid" id="report" hidden>
+      <section class="card span-2">
+        <div class="card-head">
+          <h2>Solana vs CoinGecko cross-check</h2>
+          <p class="hint">Market data indexed by CoinGecko/GeckoTerminal, compared with direct Solana RPC reads.</p>
+        </div>
+        <div id="checks" class="checks"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>Facts</h2><p class="hint">Click a receipt tag to see where a number came from.</p></div>
+        <table class="facts"><tbody id="facts"></tbody></table>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>Risk flags</h2></div>
+        <ul id="risks" class="risks"></ul>
+        <h3>Data gaps</h3>
+        <ul id="gaps" class="gaps"></ul>
+      </section>
+
+      <section class="card span-2" id="grounding">
+        <div class="card-head">
+          <h2>Grounding check</h2>
+          <p class="hint">Text from a language model is accepted only if every number in it matches a receipt-backed fact.</p>
+        </div>
+        <textarea id="notes" rows="3" spellcheck="false"></textarea>
+        <div class="row">
+          <button type="button" id="check-notes">Check notes</button>
+          <button type="button" id="plant" class="danger">Plant $999,999,999,999</button>
+          <span id="notes-result" class="result" aria-live="polite"></span>
+        </div>
+        <p id="notes-marked" class="marked"></p>
+      </section>
+
+      <section class="card span-2">
+        <div class="card-head">
+          <h2>Receipts</h2>
+          <p class="hint">Each response body is hashed again in this browser (SHA-256). The server rebuilds every fact from the same bodies.</p>
+        </div>
+        <div class="row">
+          <button type="button" id="tamper" class="danger">Change one byte in a response</button>
+          <button type="button" id="reset">Restore original</button>
+        </div>
+        <ol id="receipts" class="receipts"></ol>
+      </section>
+
+      <section class="card span-2" id="changes-card" hidden>
+        <div class="card-head">
+          <h2>Watch mode: what changed</h2>
+          <p class="hint">Two verified snapshots of the same mint. Only changes are listed, each with the receipts before and after.</p>
+        </div>
+        <div class="row">
+          <label class="field small"><span>Before</span><select id="before"></select></label>
+          <label class="field small"><span>After</span><select id="after"></select></label>
+          <button type="button" id="compare">Compare</button>
+        </div>
+        <div id="changes"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div id="attribution" class="attribution">
+      <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Powered by CoinGecko API</a>
+    </div>
+    <p>Hashes prove a memo matches the responses saved with it. They do not prove who fetched them.</p>
+  </footer>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
