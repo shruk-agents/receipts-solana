@@ -6,3 +6,4 @@ dist/
 *.keypair.json
 id.json
 .receipts-watch/
+submission/*.mp4

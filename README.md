@@ -131,7 +131,7 @@ The page binds to `127.0.0.1` only. Choose **Offline snapshot** or **Live**, the
 
 ![Planted number rejected](docs/screenshots/viewer-grounding.png)
 
-## How Coingecko API is used
+## How CoinGecko API is used
 
 CoinGecko data is the market half of every memo.
 
